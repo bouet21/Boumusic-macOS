@@ -18,6 +18,7 @@ clang -fobjc-arc -O2 \
     -framework Foundation \
     -framework Cocoa \
     -framework AVFoundation \
+    -framework CoreMedia \
     -framework Accelerate \
     -weak_framework MediaPlayer \
     -o "$BUILD_DIR/BMTests"

@@ -32,6 +32,7 @@ FRAMEWORKS=(
     -framework Foundation
     -framework Cocoa
     -framework AVFoundation
+    -framework CoreMedia
     -framework Accelerate
     -framework QuartzCore
     -weak_framework MediaPlayer

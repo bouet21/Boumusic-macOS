@@ -323,7 +323,7 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
 - (void)updateNowPlayingInfo {
     Class infoClass = NSClassFromString(@"MPNowPlayingInfoCenter");
     if (!infoClass) return;
-    MPNowPlayingInfoCenter *center = [infoClass defaultCenter];
+    MPNowPlayingInfoCenter *center = [MPNowPlayingInfoCenter defaultCenter];
     if (!self.currentSong) {
         center.nowPlayingInfo = nil;
         return;
