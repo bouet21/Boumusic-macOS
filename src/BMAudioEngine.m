@@ -135,74 +135,82 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
 }
 
 - (void)setupAudioGraph {
-    _engine = [[AVAudioEngine alloc] init];
-    _playerNode = [[AVAudioPlayerNode alloc] init];
-    _eqUnit = [[AVAudioUnitEQ alloc] initWithNumberOfBands:BM_EQ_BAND_COUNT];
+    @try {
+        _engine = [[AVAudioEngine alloc] init];
+        _playerNode = [[AVAudioPlayerNode alloc] init];
+        _eqUnit = [[AVAudioUnitEQ alloc] initWithNumberOfBands:BM_EQ_BAND_COUNT];
 
-    for (NSUInteger i = 0; i < BM_EQ_BAND_COUNT; i++) {
-        AVAudioUnitEQFilterParameters *band = _eqUnit.bands[i];
-        band.filterType = AVAudioUnitEQFilterTypeParametric;
-        band.frequency = kEQFrequencies[i];
-        band.bandwidth = 1.0f;
-        band.gain = _eqEnabled ? _eqGains[i] : 0.0f;
-        band.bypass = !_eqEnabled;
+        for (NSUInteger i = 0; i < BM_EQ_BAND_COUNT; i++) {
+            AVAudioUnitEQFilterParameters *band = _eqUnit.bands[i];
+            band.filterType = AVAudioUnitEQFilterTypeParametric;
+            band.frequency = kEQFrequencies[i];
+            band.bandwidth = 1.0f;
+            band.gain = _eqEnabled ? _eqGains[i] : 0.0f;
+            band.bypass = !_eqEnabled;
+        }
+
+        [_engine attachNode:_playerNode];
+        [_engine attachNode:_eqUnit];
+
+        AVAudioMixerNode *mixer = _engine.mainMixerNode;
+        mixer.outputVolume = _volume;
+
+        [_engine connect:_playerNode to:_eqUnit format:nil];
+        [_engine connect:_eqUnit to:mixer format:nil];
+
+        [self installSpectrumTap];
+    } @catch (NSException *ex) {
+        fprintf(stderr, "[Boumusic] Aviso inicializando AVAudioEngine: %s - %s\n", ex.name.UTF8String, ex.reason.UTF8String);
     }
-
-    [_engine attachNode:_playerNode];
-    [_engine attachNode:_eqUnit];
-
-    AVAudioMixerNode *mixer = _engine.mainMixerNode;
-    mixer.outputVolume = _volume;
-
-    [_engine connect:_playerNode to:_eqUnit format:nil];
-    [_engine connect:_eqUnit to:mixer format:nil];
-
-    [self installSpectrumTap];
 }
 
 - (void)installSpectrumTap {
     if (_tapInstalled || !_eqUnit) return;
-    __weak typeof(self) weakSelf = self;
-    // Tap BEFORE mainMixerNode.outputVolume so the visualizer stays responsive at any volume!
-    [_eqUnit installTapOnBus:0 bufferSize:1024 format:nil block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
-        (void)when;
-        BMAudioEngine *strongSelf = weakSelf;
-        if (!strongSelf || !strongSelf.isPlaying) return;
-        if (!buffer || buffer.frameLength == 0 || !buffer.floatChannelData) return;
+    @try {
+        __weak typeof(self) weakSelf = self;
+        // Tap BEFORE mainMixerNode.outputVolume so the visualizer stays responsive at any volume!
+        [_eqUnit installTapOnBus:0 bufferSize:1024 format:nil block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
+            (void)when;
+            BMAudioEngine *strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf.isPlaying) return;
+            if (!buffer || buffer.frameLength == 0 || !buffer.floatChannelData) return;
 
-        NSUInteger frameCount = buffer.frameLength;
-        NSUInteger channels = buffer.format.channelCount;
-        double sampleRate = buffer.format.sampleRate;
-        if (sampleRate <= 0) sampleRate = 44100.0;
+            NSUInteger frameCount = buffer.frameLength;
+            NSUInteger channels = buffer.format.channelCount;
+            double sampleRate = buffer.format.sampleRate;
+            if (sampleRate <= 0) sampleRate = 44100.0;
 
-        float mono[1024];
-        NSUInteger n = frameCount < 1024 ? frameCount : 1024;
-        float *ch0 = buffer.floatChannelData[0];
-        float *ch1 = (channels > 1) ? buffer.floatChannelData[1] : NULL;
-        for (NSUInteger i = 0; i < n; i++) {
-            mono[i] = ch1 ? 0.5f * (ch0[i] + ch1[i]) : ch0[i];
-        }
-
-        NSArray<NSNumber *> *bands = [BMAudioEngine computeSpectrumBandsFromSamples:mono count:n sampleRate:sampleRate];
-        dispatch_async(strongSelf->_spectrumQueue, ^{
-            NSMutableArray<NSNumber *> *smoothed = [NSMutableArray arrayWithCapacity:BM_SPECTRUM_BANDS];
-            for (int i = 0; i < BM_SPECTRUM_BANDS; i++) {
-                float target = (i < (int)bands.count) ? [bands[i] floatValue] : 0.0f;
-                float prev = strongSelf->_smoothedSpectrum[i];
-                float alpha = (target > prev) ? 0.58f : 0.24f;
-                float val = prev + alpha * (target - prev);
-                if (val < 0.005f) val = 0.0f;
-                strongSelf->_smoothedSpectrum[i] = val;
-                [smoothed addObject:@(val)];
+            float mono[1024];
+            NSUInteger n = frameCount < 1024 ? frameCount : 1024;
+            float *ch0 = buffer.floatChannelData[0];
+            float *ch1 = (channels > 1) ? buffer.floatChannelData[1] : NULL;
+            for (NSUInteger i = 0; i < n; i++) {
+                mono[i] = ch1 ? 0.5f * (ch0[i] + ch1[i]) : ch0[i];
             }
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineSpectrumNotification
-                                                                    object:strongSelf
-                                                                  userInfo:@{@"bands": smoothed}];
+
+            NSArray<NSNumber *> *bands = [BMAudioEngine computeSpectrumBandsFromSamples:mono count:n sampleRate:sampleRate];
+            dispatch_async(strongSelf->_spectrumQueue, ^{
+                NSMutableArray<NSNumber *> *smoothed = [NSMutableArray arrayWithCapacity:BM_SPECTRUM_BANDS];
+                for (int i = 0; i < BM_SPECTRUM_BANDS; i++) {
+                    float target = (i < (int)bands.count) ? [bands[i] floatValue] : 0.0f;
+                    float prev = strongSelf->_smoothedSpectrum[i];
+                    float alpha = (target > prev) ? 0.58f : 0.24f;
+                    float val = prev + alpha * (target - prev);
+                    if (val < 0.005f) val = 0.0f;
+                    strongSelf->_smoothedSpectrum[i] = val;
+                    [smoothed addObject:@(val)];
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineSpectrumNotification
+                                                                        object:strongSelf
+                                                                      userInfo:@{@"bands": smoothed}];
+                });
             });
-        });
-    }];
-    _tapInstalled = YES;
+        }];
+        _tapInstalled = YES;
+    } @catch (NSException *ex) {
+        fprintf(stderr, "[Boumusic] Aviso instalando tap FFT: %s - %s\n", ex.name.UTF8String, ex.reason.UTF8String);
+    }
 }
 
 + (NSArray<NSNumber *> *)computeSpectrumBandsFromSamples:(const float *)samples
@@ -279,69 +287,87 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
 }
 
 - (void)setupRemoteCommands {
-    Class centerClass = NSClassFromString(@"MPRemoteCommandCenter");
-    if (!centerClass) return;
-    MPRemoteCommandCenter *center = [centerClass sharedCommandCenter];
-    __weak typeof(self) weakSelf = self;
+    @try {
+        Class centerClass = NSClassFromString(@"MPRemoteCommandCenter");
+        if (!centerClass) return;
+        MPRemoteCommandCenter *center = [centerClass sharedCommandCenter];
+        __weak typeof(self) weakSelf = self;
 
-    [center.playCommand setEnabled:YES];
-    [center.playCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
-        (void)event;
-        [weakSelf resume];
-        return MPRemoteCommandHandlerStatusSuccess;
-    }];
+        [center.playCommand setEnabled:YES];
+        [center.playCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
+            (void)event;
+            [weakSelf resume];
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
 
-    [center.pauseCommand setEnabled:YES];
-    [center.pauseCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
-        (void)event;
-        [weakSelf pause];
-        return MPRemoteCommandHandlerStatusSuccess;
-    }];
+        [center.pauseCommand setEnabled:YES];
+        [center.pauseCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
+            (void)event;
+            [weakSelf pause];
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
 
-    [center.togglePlayPauseCommand setEnabled:YES];
-    [center.togglePlayPauseCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
-        (void)event;
-        [weakSelf togglePlayPause];
-        return MPRemoteCommandHandlerStatusSuccess;
-    }];
+        [center.togglePlayPauseCommand setEnabled:YES];
+        [center.togglePlayPauseCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
+            (void)event;
+            [weakSelf togglePlayPause];
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
 
-    [center.nextTrackCommand setEnabled:YES];
-    [center.nextTrackCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
-        (void)event;
-        [weakSelf nextTrack];
-        return MPRemoteCommandHandlerStatusSuccess;
-    }];
+        [center.nextTrackCommand setEnabled:YES];
+        [center.nextTrackCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
+            (void)event;
+            [weakSelf nextTrack];
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
 
-    [center.previousTrackCommand setEnabled:YES];
-    [center.previousTrackCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
-        (void)event;
-        [weakSelf previousTrack];
-        return MPRemoteCommandHandlerStatusSuccess;
-    }];
+        [center.previousTrackCommand setEnabled:YES];
+        [center.previousTrackCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
+            (void)event;
+            [weakSelf previousTrack];
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
+    } @catch (NSException *ex) {
+        fprintf(stderr, "[Boumusic] Aviso MediaPlayer remote: %s\n", ex.reason.UTF8String);
+    }
 }
 
 - (void)updateNowPlayingInfo {
-    Class infoClass = NSClassFromString(@"MPNowPlayingInfoCenter");
-    if (!infoClass) return;
-    MPNowPlayingInfoCenter *center = [MPNowPlayingInfoCenter defaultCenter];
-    if (!self.currentSong) {
-        center.nowPlayingInfo = nil;
-        return;
-    }
-    NSMutableDictionary *info = [NSMutableDictionary dictionary];
-    info[MPMediaItemPropertyTitle] = self.currentSong.title ?: @"Boumusic";
-    info[MPMediaItemPropertyArtist] = self.currentSong.artist ?: @"Artista desconocido";
-    if (self.currentSong.album.length > 0) {
-        info[MPMediaItemPropertyAlbumTitle] = self.currentSong.album;
-    }
-    info[MPMediaItemPropertyPlaybackDuration] = @(self.duration);
-    info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(self.currentTime);
-    info[MPNowPlayingInfoPropertyPlaybackRate] = @(self.isPlaying ? 1.0 : 0.0);
-    center.nowPlayingInfo = info;
-    if ([center respondsToSelector:@selector(setPlaybackState:)]) {
-        if (@available(macOS 10.12.2, *)) {
-            center.playbackState = self.isPlaying ? MPNowPlayingPlaybackStatePlaying : MPNowPlayingPlaybackStatePaused;
+    @try {
+        Class infoClass = NSClassFromString(@"MPNowPlayingInfoCenter");
+        if (!infoClass) return;
+        MPNowPlayingInfoCenter *center = [MPNowPlayingInfoCenter defaultCenter];
+        if (!self.currentSong) {
+            center.nowPlayingInfo = nil;
+            return;
         }
+        NSMutableDictionary *info = [NSMutableDictionary dictionary];
+        if (&MPMediaItemPropertyTitle != NULL) {
+            info[MPMediaItemPropertyTitle] = self.currentSong.title ?: @"Boumusic";
+        }
+        if (&MPMediaItemPropertyArtist != NULL) {
+            info[MPMediaItemPropertyArtist] = self.currentSong.artist ?: @"Artista desconocido";
+        }
+        if (self.currentSong.album.length > 0 && &MPMediaItemPropertyAlbumTitle != NULL) {
+            info[MPMediaItemPropertyAlbumTitle] = self.currentSong.album;
+        }
+        if (&MPMediaItemPropertyPlaybackDuration != NULL) {
+            info[MPMediaItemPropertyPlaybackDuration] = @(self.duration);
+        }
+        if (&MPNowPlayingInfoPropertyElapsedPlaybackTime != NULL) {
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(self.currentTime);
+        }
+        if (&MPNowPlayingInfoPropertyPlaybackRate != NULL) {
+            info[MPNowPlayingInfoPropertyPlaybackRate] = @(self.isPlaying ? 1.0 : 0.0);
+        }
+        center.nowPlayingInfo = info;
+        if ([center respondsToSelector:@selector(setPlaybackState:)]) {
+            if (@available(macOS 10.12.2, *)) {
+                center.playbackState = self.isPlaying ? MPNowPlayingPlaybackStatePlaying : MPNowPlayingPlaybackStatePaused;
+            }
+        }
+    } @catch (NSException *ex) {
+        fprintf(stderr, "[Boumusic] Aviso NowPlaying: %s\n", ex.reason.UTF8String);
     }
 }
 

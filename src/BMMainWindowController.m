@@ -113,6 +113,13 @@ static NSColor *BMColorPurple(void)  { return [NSColor colorWithSRGBRed:0.62 gre
     win.title = @"Boumusic — macOS Universal";
     win.minSize = NSMakeSize(880, 580);
     win.backgroundColor = BMColorBg();
+    if (@available(macOS 10.14, *)) {
+        NSAppearance *dark = [NSAppearance appearanceNamed:@"NSAppearanceNameDarkAqua"];
+        if (dark) win.appearance = dark;
+    } else {
+        NSAppearance *vibDark = [NSAppearance appearanceNamed:NSAppearanceNameVibrantDark];
+        if (vibDark) win.appearance = vibDark;
+    }
     [win center];
 
     self = [super initWithWindow:win];

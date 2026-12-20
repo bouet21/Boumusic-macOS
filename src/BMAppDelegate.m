@@ -7,20 +7,34 @@
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     (void)notification;
-    if (@available(macOS 10.14, *)) {
-        [NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
-    } else {
-        [NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameVibrantDark]];
+    @try {
+        // NSApplication.setAppearance: solo existe desde macOS 10.14 (Mojave).
+        // En macOS 10.13 (High Sierra) el aspecto oscuro se aplica a nivel de NSWindow.
+        if (@available(macOS 10.14, *)) {
+            if ([NSApp respondsToSelector:@selector(setAppearance:)]) {
+                NSAppearance *dark = [NSAppearance appearanceNamed:@"NSAppearanceNameDarkAqua"];
+                if (dark) {
+                    [NSApp setAppearance:dark];
+                }
+            }
+        }
+
+        [self buildMainMenu];
+
+        self.mainWindowController = [[BMMainWindowController alloc] init];
+        [self.mainWindowController showWindow:self];
+        [self.mainWindowController.window makeKeyAndOrderFront:self];
+        [NSApp activateIgnoringOtherApps:YES];
+
+        // Background library scan on startup
+        [[BMLibraryManager sharedManager] rescanAllFoldersWithCompletion:nil];
+    } @catch (NSException *ex) {
+        fprintf(stderr, "[Boumusic] Excepcion al iniciar: %s - %s\n", ex.name.UTF8String, ex.reason.UTF8String);
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = @"Error al iniciar Boumusic";
+        alert.informativeText = [NSString stringWithFormat:@"%@: %@", ex.name, ex.reason];
+        [alert runModal];
     }
-
-    [self buildMainMenu];
-
-    self.mainWindowController = [[BMMainWindowController alloc] init];
-    [self.mainWindowController showWindow:self];
-    [NSApp activateIgnoringOtherApps:YES];
-
-    // Background library scan on startup
-    [[BMLibraryManager sharedManager] rescanAllFoldersWithCompletion:nil];
 }
 
 - (void)buildMainMenu {

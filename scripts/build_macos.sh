@@ -10,7 +10,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC_DIR="$ROOT_DIR/src"
 BUILD_DIR="$ROOT_DIR/build"
 DIST_DIR="$ROOT_DIR/dist"
-VERSION="${APP_VERSION:-1.0.0}"
+VERSION="${APP_VERSION:-1.0.1}"
 
 rm -rf "$BUILD_DIR/app" "$DIST_DIR"
 mkdir -p "$BUILD_DIR/bin" "$BUILD_DIR/app" "$DIST_DIR"
@@ -47,12 +47,27 @@ COMMON_FLAGS=(
     -I"$SRC_DIR"
 )
 
-echo "=== [1/5] Compilando slice Intel x86_64 (min macOS 10.13 High Sierra) ==="
+echo "=== [1/5] Compilando slice Intel x86_64 (min macOS 10.13 High Sierra, linker clasico + estricta disponibilidad 10.13) ==="
+X64_LD_FLAGS=()
+if clang -Wl,-ld_classic -x c - -o /dev/null <<<'int main(){return 0;}' 2>/dev/null; then
+    X64_LD_FLAGS+=("-Wl,-ld_classic")
+    echo "Usando -Wl,-ld_classic para maxima compatibilidad con macOS 10.13 High Sierra"
+fi
 clang -arch x86_64 -mmacosx-version-min=10.13 \
+    -Werror=unguarded-availability-new \
+    -Werror=unguarded-availability \
     "${COMMON_FLAGS[@]}" \
+    "${X64_LD_FLAGS[@]}" \
     "${SOURCES[@]}" \
     "${FRAMEWORKS[@]}" \
     -o "$BUILD_DIR/bin/Boumusic-x86_64"
+
+echo "--- Comprobando simbolos prohibidos (10.14+) en slice x86_64 ---"
+if nm -u "$BUILD_DIR/bin/Boumusic-x86_64" | grep -E "objc_alloc_init|objc_opt_|NSAppearanceNameDarkAqua"; then
+    echo "ERROR: Se detectaron simbolos exclusivos de macOS 10.14+ en el slice x86_64!"
+    exit 1
+fi
+echo "OK: Cero simbolos exclusivos de macOS 10.14+ en slice x86_64"
 
 echo "=== [2/5] Compilando slice Apple Silicon arm64 (min macOS 11.0 Big Sur) ==="
 clang -arch arm64 -mmacosx-version-min=11.0 \
