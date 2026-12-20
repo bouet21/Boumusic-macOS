@@ -94,6 +94,54 @@ static void testEqualizerAndSpectrumFFT(void) {
         if (n.floatValue > maxPeak) maxPeak = n.floatValue;
     }
     BM_ASSERT(maxPeak > 0.4f, "440Hz sine produces strong FFT peak");
+
+    // Real WAV playback smoke test (generates 0.5s 440Hz PCM WAV and tests load/play/seek/stop)
+    NSString *wavPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"bm_test_tone.wav"];
+    uint32_t sampleRate = 44100;
+    uint16_t channels = 2;
+    uint16_t bitsPerSample = 16;
+    uint32_t numFrames = sampleRate / 2;
+    uint32_t dataBytes = numFrames * channels * (bitsPerSample / 8);
+    uint32_t riffSize = 36 + dataBytes;
+    uint32_t byteRate = sampleRate * channels * (bitsPerSample / 8);
+    uint16_t blockAlign = channels * (bitsPerSample / 8);
+    uint16_t audioFormat = 1;
+    uint32_t fmtSize = 16;
+
+    NSMutableData *wav = [NSMutableData dataWithCapacity:44 + dataBytes];
+    [wav appendBytes:"RIFF" length:4];
+    [wav appendBytes:&riffSize length:4];
+    [wav appendBytes:"WAVEfmt " length:8];
+    [wav appendBytes:&fmtSize length:4];
+    [wav appendBytes:&audioFormat length:2];
+    [wav appendBytes:&channels length:2];
+    [wav appendBytes:&sampleRate length:4];
+    [wav appendBytes:&byteRate length:4];
+    [wav appendBytes:&blockAlign length:2];
+    [wav appendBytes:&bitsPerSample length:2];
+    [wav appendBytes:"data" length:4];
+    [wav appendBytes:&dataBytes length:4];
+    for (uint32_t i = 0; i < numFrames; i++) {
+        int16_t s = (int16_t)(8000.0f * sinf(2.0f * (float)M_PI * 440.0f * (float)i / (float)sampleRate));
+        [wav appendBytes:&s length:2];
+        [wav appendBytes:&s length:2];
+    }
+    [wav writeToFile:wavPath atomically:YES];
+
+    BMSong *testSong = [[BMSong alloc] init];
+    testSong.songId = @"wav-test-1";
+    testSong.title = @"Test Tone";
+    testSong.artist = @"Boumusic";
+    testSong.filePath = wavPath;
+
+    BMAudioEngine *eng = [BMAudioEngine sharedEngine];
+    [eng playSong:testSong];
+    BM_ASSERT(eng.currentSong != nil && eng.duration >= 0.45, "BMAudioEngine loaded real WAV and parsed duration");
+    [eng seekToTime:0.2];
+    BM_ASSERT(eng.currentTime >= 0.15, "BMAudioEngine seek updated currentTime");
+    [eng stop];
+    BM_ASSERT(!eng.isPlaying, "BMAudioEngine stopped cleanly");
+    [[NSFileManager defaultManager] removeItemAtPath:wavPath error:nil];
 }
 
 static void testDownloaderHelpers(void) {

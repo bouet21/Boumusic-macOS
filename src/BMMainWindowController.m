@@ -1321,7 +1321,17 @@ static NSColor *BMColorPurple(void)  { return [NSColor colorWithSRGBRed:0.62 gre
 
 #pragma mark - Transport, EQ & Settings Actions
 
-- (void)onPlayPause:(id)sender { (void)sender; [[BMAudioEngine sharedEngine] togglePlayPause]; }
+- (void)onPlayPause:(id)sender {
+    (void)sender;
+    BMAudioEngine *eng = [BMAudioEngine sharedEngine];
+    if (!eng.currentSong && _displayedSongs.count > 0) {
+        NSInteger row = _songsTable.selectedRow;
+        if (row < 0 || row >= (NSInteger)_displayedSongs.count) row = 0;
+        [eng playQueue:_displayedSongs startingAtIndex:row];
+        return;
+    }
+    [eng togglePlayPause];
+}
 - (void)onNext:(id)sender { (void)sender; [[BMAudioEngine sharedEngine] nextTrack]; }
 - (void)onPrev:(id)sender { (void)sender; [[BMAudioEngine sharedEngine] previousTrack]; }
 
@@ -1408,6 +1418,11 @@ static NSColor *BMColorPurple(void)  { return [NSColor colorWithSRGBRed:0.62 gre
 }
 
 #pragma mark - NSTableViewDataSource & Delegate
+
+- (BOOL)tableView:(NSTableView *)tableView shouldEditTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
+    (void)tableView; (void)tableColumn; (void)row;
+    return NO;
+}
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
     if (tableView == _songsTable) return (NSInteger)_displayedSongs.count;

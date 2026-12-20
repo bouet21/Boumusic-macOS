@@ -13,7 +13,7 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
     32.0f, 64.0f, 125.0f, 250.0f, 500.0f, 1000.0f, 2000.0f, 4000.0f, 8000.0f, 16000.0f
 };
 
-@interface BMAudioEngine () {
+@interface BMAudioEngine () <AVAudioPlayerDelegate> {
     AVAudioEngine *_engine;
     AVAudioPlayerNode *_playerNode;
     AVAudioUnitEQ *_eqUnit;
@@ -22,6 +22,9 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
     AVAudioFramePosition _totalFrames;
     double _fileSampleRate;
     uint64_t _scheduleGeneration;
+
+    AVAudioPlayer *_fallbackPlayer;
+    BOOL _usingFallback;
 
     float _eqGains[BM_EQ_BAND_COUNT];
     float _smoothedSpectrum[BM_SPECTRUM_BANDS];
@@ -134,20 +137,25 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
     [ud synchronize];
 }
 
+- (void)applyEqParametersToUnit {
+    if (!_eqUnit) return;
+    for (NSUInteger i = 0; i < BM_EQ_BAND_COUNT; i++) {
+        AVAudioUnitEQFilterParameters *band = _eqUnit.bands[i];
+        band.filterType = AVAudioUnitEQFilterTypeParametric;
+        band.frequency = kEQFrequencies[i];
+        band.bandwidth = 1.0f;
+        band.gain = _eqEnabled ? _eqGains[i] : 0.0f;
+        band.bypass = !_eqEnabled;
+    }
+}
+
 - (void)setupAudioGraph {
     @try {
         _engine = [[AVAudioEngine alloc] init];
         _playerNode = [[AVAudioPlayerNode alloc] init];
         _eqUnit = [[AVAudioUnitEQ alloc] initWithNumberOfBands:BM_EQ_BAND_COUNT];
 
-        for (NSUInteger i = 0; i < BM_EQ_BAND_COUNT; i++) {
-            AVAudioUnitEQFilterParameters *band = _eqUnit.bands[i];
-            band.filterType = AVAudioUnitEQFilterTypeParametric;
-            band.frequency = kEQFrequencies[i];
-            band.bandwidth = 1.0f;
-            band.gain = _eqEnabled ? _eqGains[i] : 0.0f;
-            band.bypass = !_eqEnabled;
-        }
+        [self applyEqParametersToUnit];
 
         [_engine attachNode:_playerNode];
         [_engine attachNode:_eqUnit];
@@ -157,19 +165,29 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
 
         [_engine connect:_playerNode to:_eqUnit format:nil];
         [_engine connect:_eqUnit to:mixer format:nil];
-
-        [self installSpectrumTap];
     } @catch (NSException *ex) {
         fprintf(stderr, "[Boumusic] Aviso inicializando AVAudioEngine: %s - %s\n", ex.name.UTF8String, ex.reason.UTF8String);
     }
 }
 
-- (void)installSpectrumTap {
-    if (_tapInstalled || !_eqUnit) return;
+- (void)removeSpectrumTap {
+    if (_tapInstalled && _eqUnit) {
+        @try {
+            [_eqUnit removeTapOnBus:0];
+        } @catch (NSException *ex) {
+            (void)ex;
+        }
+        _tapInstalled = NO;
+    }
+}
+
+- (void)installSpectrumTapWithFormat:(AVAudioFormat *)format {
+    [self removeSpectrumTap];
+    if (!_eqUnit) return;
     @try {
         __weak typeof(self) weakSelf = self;
         // Tap BEFORE mainMixerNode.outputVolume so the visualizer stays responsive at any volume!
-        [_eqUnit installTapOnBus:0 bufferSize:1024 format:nil block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
+        [_eqUnit installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
             (void)when;
             BMAudioEngine *strongSelf = weakSelf;
             if (!strongSelf || !strongSelf.isPlaying) return;
@@ -392,7 +410,31 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
         }
     }
 
-    if (!self.isPlaying || !_playerNode || _fileSampleRate <= 0) return;
+    if (!self.isPlaying) return;
+
+    if (_usingFallback && _fallbackPlayer) {
+        self.currentTime = _fallbackPlayer.currentTime;
+        [_fallbackPlayer updateMeters];
+        float avgDb = [_fallbackPlayer averagePowerForChannel:0];
+        float norm = (avgDb + 50.0f) / 45.0f;
+        if (norm < 0.0f) norm = 0.0f;
+        if (norm > 1.0f) norm = 1.0f;
+        NSMutableArray<NSNumber *> *bands = [NSMutableArray arrayWithCapacity:BM_SPECTRUM_BANDS];
+        for (int i = 0; i < BM_SPECTRUM_BANDS; i++) {
+            float shape = 0.45f + 0.55f * sinf((float)i * 0.35f + (float)self.currentTime * 6.0f);
+            float v = norm * shape;
+            if (v < 0.0f) v = 0.0f;
+            if (v > 1.0f) v = 1.0f;
+            [bands addObject:@(v)];
+        }
+        [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineSpectrumNotification
+                                                            object:self
+                                                          userInfo:@{@"bands": bands}];
+        [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineProgressNotification object:self];
+        return;
+    }
+
+    if (!_playerNode || _fileSampleRate <= 0) return;
 
     AVAudioTime *nodeTime = _playerNode.lastRenderTime;
     if (nodeTime && nodeTime.isSampleTimeValid) {
@@ -473,50 +515,117 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
     [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineStateChangedNotification object:self];
 }
 
+- (BOOL)startFallbackPlayerForURL:(NSURL *)url song:(BMSong *)song {
+    NSError *fbErr = nil;
+    AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:&fbErr];
+    if (!player || fbErr) {
+        fprintf(stderr, "[Boumusic] AVAudioPlayer fallback fallo para %s: %s\n",
+                song.filePath.UTF8String, fbErr.localizedDescription.UTF8String);
+        return NO;
+    }
+    player.delegate = self;
+    player.volume = _volume;
+    player.meteringEnabled = YES;
+    [player prepareToPlay];
+    if (![player play]) {
+        return NO;
+    }
+    _fallbackPlayer = player;
+    _usingFallback = YES;
+    self.currentSong = song;
+    self.duration = player.duration > 0 ? player.duration : song.duration;
+    self.currentTime = 0.0;
+    self.isPlaying = YES;
+    [self updateNowPlayingInfo];
+    [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineSongChangedNotification object:self];
+    [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineStateChangedNotification object:self];
+    return YES;
+}
+
+- (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)flag {
+    (void)player;
+    if (flag && _usingFallback) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self handleTrackFinished];
+        });
+    }
+}
+
 - (void)loadAndPlaySong:(BMSong *)song {
     if (!song || song.filePath.length == 0) return;
 
     NSURL *url = [NSURL fileURLWithPath:song.filePath];
-    NSError *err = nil;
-    AVAudioFile *audioFile = [[AVAudioFile alloc] initForReading:url error:&err];
-    if (!audioFile || err) {
-        NSLog(@"[Boumusic] No se pudo abrir audio %@: %@", song.filePath, err.localizedDescription);
+    if (![[NSFileManager defaultManager] fileExistsAtPath:song.filePath]) {
+        fprintf(stderr, "[Boumusic] Archivo no encontrado: %s\n", song.filePath.UTF8String);
         return;
     }
 
+    // Stop any previous playback cleanly
     _scheduleGeneration++;
-    [_playerNode stop];
+    if (_fallbackPlayer) {
+        [_fallbackPlayer stop];
+        _fallbackPlayer.delegate = nil;
+        _fallbackPlayer = nil;
+    }
+    _usingFallback = NO;
 
-    _currentAudioFile = audioFile;
-    _totalFrames = audioFile.length;
-    _fileSampleRate = audioFile.processingFormat.sampleRate > 0 ? audioFile.processingFormat.sampleRate : 44100.0;
-    _seekFrameOffset = 0;
+    BOOL engineSuccess = NO;
+    @try {
+        NSError *err = nil;
+        AVAudioFile *audioFile = [[AVAudioFile alloc] initForReading:url error:&err];
+        if (audioFile && !err && audioFile.length > 0 && _engine && _playerNode && _eqUnit) {
+            [_playerNode stop];
+            [self removeSpectrumTap];
+            if (_engine.isRunning) {
+                [_engine stop];
+            }
 
-    // Reconnect player -> EQ with file format if sample rate/channels changed
-    [_engine disconnectNodeOutput:_playerNode];
-    [_engine connect:_playerNode to:_eqUnit format:audioFile.processingFormat];
-    [_engine connect:_eqUnit to:_engine.mainMixerNode format:audioFile.processingFormat];
+            _currentAudioFile = audioFile;
+            _totalFrames = audioFile.length;
+            _fileSampleRate = audioFile.processingFormat.sampleRate > 0 ? audioFile.processingFormat.sampleRate : 44100.0;
+            _seekFrameOffset = 0;
 
-    if (!_engine.isRunning) {
-        NSError *startErr = nil;
-        [_engine prepare];
-        if (![_engine startAndReturnError:&startErr]) {
-            NSLog(@"[Boumusic] Error iniciando AVAudioEngine: %@", startErr.localizedDescription);
-            return;
+            AVAudioFormat *fmt = audioFile.processingFormat;
+            [_engine disconnectNodeOutput:_playerNode];
+            [_engine disconnectNodeOutput:_eqUnit];
+            [_engine connect:_playerNode to:_eqUnit format:fmt];
+            [_engine connect:_eqUnit to:_engine.mainMixerNode format:fmt];
+            _engine.mainMixerNode.outputVolume = _volume;
+            [self applyEqParametersToUnit];
+
+            NSError *startErr = nil;
+            [_engine prepare];
+            if ([_engine startAndReturnError:&startErr]) {
+                [self installSpectrumTapWithFormat:fmt];
+
+                self.currentSong = song;
+                self.duration = (_totalFrames > 0) ? ((double)_totalFrames / _fileSampleRate) : song.duration;
+                self.currentTime = 0.0;
+
+                [self scheduleFromFrame:0];
+                [_playerNode play];
+                self.isPlaying = YES;
+                engineSuccess = YES;
+
+                [self updateNowPlayingInfo];
+                [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineSongChangedNotification object:self];
+                [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineStateChangedNotification object:self];
+            } else {
+                fprintf(stderr, "[Boumusic] Error iniciando AVAudioEngine: %s\n", startErr.localizedDescription.UTF8String);
+            }
         }
+    } @catch (NSException *ex) {
+        fprintf(stderr, "[Boumusic] Excepcion AVAudioEngine (usando fallback AVAudioPlayer): %s - %s\n",
+                ex.name.UTF8String, ex.reason.UTF8String);
     }
 
-    self.currentSong = song;
-    self.duration = (_totalFrames > 0) ? ((double)_totalFrames / _fileSampleRate) : song.duration;
-    self.currentTime = 0.0;
-
-    [self scheduleFromFrame:0];
-    [_playerNode play];
-    self.isPlaying = YES;
-
-    [self updateNowPlayingInfo];
-    [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineSongChangedNotification object:self];
-    [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineStateChangedNotification object:self];
+    if (!engineSuccess) {
+        [self removeSpectrumTap];
+        if (_engine.isRunning) {
+            [_engine stop];
+        }
+        [self startFallbackPlayerForURL:url song:song];
+    }
 }
 
 - (void)scheduleFromFrame:(AVAudioFramePosition)startFrame {
@@ -590,7 +699,11 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
 
 - (void)pause {
     if (!self.isPlaying) return;
-    [_playerNode pause];
+    if (_usingFallback && _fallbackPlayer) {
+        [_fallbackPlayer pause];
+    } else {
+        [_playerNode pause];
+    }
     self.isPlaying = NO;
     [self updateNowPlayingInfo];
     [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineStateChangedNotification object:self];
@@ -605,10 +718,14 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
         }
         return;
     }
-    if (!_engine.isRunning) {
-        [_engine startAndReturnError:nil];
+    if (_usingFallback && _fallbackPlayer) {
+        [_fallbackPlayer play];
+    } else {
+        if (!_engine.isRunning) {
+            [_engine startAndReturnError:nil];
+        }
+        [_playerNode play];
     }
-    [_playerNode play];
     self.isPlaying = YES;
     [self updateNowPlayingInfo];
     [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineStateChangedNotification object:self];
@@ -616,6 +733,9 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
 
 - (void)stop {
     _scheduleGeneration++;
+    if (_fallbackPlayer) {
+        [_fallbackPlayer stop];
+    }
     [_playerNode stop];
     self.isPlaying = NO;
     self.currentTime = 0;
@@ -651,9 +771,18 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
 }
 
 - (void)seekToTime:(NSTimeInterval)seconds {
-    if (!_currentAudioFile || _fileSampleRate <= 0) return;
     if (seconds < 0) seconds = 0;
     if (seconds > self.duration) seconds = self.duration;
+
+    if (_usingFallback && _fallbackPlayer) {
+        _fallbackPlayer.currentTime = seconds;
+        self.currentTime = seconds;
+        [self updateNowPlayingInfo];
+        [[NSNotificationCenter defaultCenter] postNotificationName:BMAudioEngineProgressNotification object:self];
+        return;
+    }
+
+    if (!_currentAudioFile || _fileSampleRate <= 0) return;
 
     BOOL wasPlaying = self.isPlaying;
     _scheduleGeneration++;
@@ -680,6 +809,7 @@ static const float kEQFrequencies[BM_EQ_BAND_COUNT] = {
     if (volume > 1.0f) volume = 1.0f;
     _volume = volume;
     _engine.mainMixerNode.outputVolume = volume;
+    if (_fallbackPlayer) _fallbackPlayer.volume = volume;
     [[NSUserDefaults standardUserDefaults] setFloat:volume forKey:@"BMVolume"];
 }
 

@@ -10,7 +10,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC_DIR="$ROOT_DIR/src"
 BUILD_DIR="$ROOT_DIR/build"
 DIST_DIR="$ROOT_DIR/dist"
-VERSION="${APP_VERSION:-1.0.2}"
+VERSION="${APP_VERSION:-1.0.3}"
 
 rm -rf "$BUILD_DIR/app" "$DIST_DIR"
 mkdir -p "$BUILD_DIR/bin" "$BUILD_DIR/app" "$DIST_DIR"

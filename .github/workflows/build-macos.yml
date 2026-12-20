@@ -27,7 +27,7 @@ jobs:
 
       - name: Build Universal Binary (.app, .dmg & .zip)
         env:
-          APP_VERSION: "1.0.2"
+          APP_VERSION: "1.0.3"
         run: bash scripts/build_macos.sh
 
       - name: Verify Universal Binary Architectures & Minimum macOS
