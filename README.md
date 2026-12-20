@@ -39,6 +39,19 @@
 
 ---
 
+## 📦 Descargas directas (`v1.0.0`)
+
+Todos los binarios se compilan automáticamente en GitHub Actions (`macOS Universal Binary: x86_64 min 10.13 + arm64 min 11.0`, firmados ad-hoc con `codesign`):
+
+| Archivo | Uso | Tamaño | SHA-256 |
+| :--- | :--- | :---: | :--- |
+| [**`Boumusic-macOS-v1.0.0-Universal.dmg`**](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.0/Boumusic-macOS-v1.0.0-Universal.dmg) | Instalador recomendado (arrastrar a Aplicaciones) | 745 KB | `c0fd6dac2d1bcfc8c663fde86e724f1b9b5669bed781aa1e12e4e44ec15958d3` |
+| [**`Boumusic-macOS-v1.0.0-Universal.zip`**](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.0/Boumusic-macOS-v1.0.0-Universal.zip) | App portable comprimida (`Boumusic.app`) | 477 KB | `e1a0132d2650405561d8769685e5eccebe16a71662d38b64f0bd8fd65c18eb81` |
+
+Verificación de hashes en [`SHA256SUMS.txt`](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.0/SHA256SUMS.txt).
+
+---
+
 ## 🛠️ Compilar desde código fuente (en macOS)
 
 ```bash
