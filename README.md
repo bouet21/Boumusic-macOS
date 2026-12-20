@@ -1,6 +1,6 @@
 # 🎵 Boumusic para macOS (Universal: High Sierra 10.13 → macOS 27)
 
-[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-macOS?color=00F5D4&label=Versi%C3%B3n%20v1.0.0)](https://github.com/bouet21/Boumusic-macOS/releases/latest)
+[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-macOS?color=00F5D4&label=Versi%C3%B3n%20v1.0.1)](https://github.com/bouet21/Boumusic-macOS/releases/latest)
 [![macOS](https://img.shields.io/badge/macOS-10.13%20High%20Sierra%20%E2%86%92%20macOS%2027-7B2CBF)](#)
 [![Arch](https://img.shields.io/badge/Universal%20Binary-Intel%20x86__64%20%2B%20Apple%20Silicon%20arm64-00F5D4)](#)
 
@@ -39,16 +39,16 @@
 
 ---
 
-## 📦 Descargas directas (`v1.0.0`)
+## 📦 Descargas directas (`v1.0.1`)
 
-Todos los binarios se compilan automáticamente en GitHub Actions (`macOS Universal Binary: x86_64 min 10.13 + arm64 min 11.0`, firmados ad-hoc con `codesign`):
+Todos los binarios se compilan automáticamente en GitHub Actions (`macOS Universal Binary: x86_64 min 10.13 + arm64 min 11.0`, linker clásico `-ld_classic` y verificación estricta de disponibilidad macOS 10.13):
 
 | Archivo | Uso | Tamaño | SHA-256 |
 | :--- | :--- | :---: | :--- |
-| [**`Boumusic-macOS-v1.0.0-Universal.dmg`**](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.0/Boumusic-macOS-v1.0.0-Universal.dmg) | Instalador recomendado (arrastrar a Aplicaciones) | 745 KB | `c0fd6dac2d1bcfc8c663fde86e724f1b9b5669bed781aa1e12e4e44ec15958d3` |
-| [**`Boumusic-macOS-v1.0.0-Universal.zip`**](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.0/Boumusic-macOS-v1.0.0-Universal.zip) | App portable comprimida (`Boumusic.app`) | 477 KB | `e1a0132d2650405561d8769685e5eccebe16a71662d38b64f0bd8fd65c18eb81` |
+| [**`Boumusic-macOS-v1.0.1-Universal.dmg`**](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.1/Boumusic-macOS-v1.0.1-Universal.dmg) | Instalador recomendado (arrastrar a Aplicaciones) | 751 KB | `5b150f8eed8def3361c6cf33f2eb8a9d88523a2fcadad596810a0acee38748b2` |
+| [**`Boumusic-macOS-v1.0.1-Universal.zip`**](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.1/Boumusic-macOS-v1.0.1-Universal.zip) | App portable comprimida (`Boumusic.app`) | 480 KB | `d12dd8c4c27e77c26555723bf6776b03dd6604bb10cb879daef2e403bbe58f93` |
 
-Verificación de hashes en [`SHA256SUMS.txt`](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.0/SHA256SUMS.txt).
+Verificación de hashes en [`SHA256SUMS.txt`](https://github.com/bouet21/Boumusic-macOS/releases/download/v1.0.1/SHA256SUMS.txt).
 
 ---
 
