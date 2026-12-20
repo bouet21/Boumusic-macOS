@@ -10,7 +10,8 @@ typedef NS_ENUM(NSInteger, BMServerType) {
     BMServerTypeFunnel = 0,
     BMServerTypeSubsonic = 1,
     BMServerTypeWebDAV = 2,
-    BMServerTypeSMB = 3
+    BMServerTypeSMB = 3,
+    BMServerTypeFTP = 4
 };
 
 @interface BMSong : NSObject <NSCopying>

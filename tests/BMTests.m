@@ -146,6 +146,26 @@ static void testServerParsersAndMD5(void) {
     BM_ASSERT(davItems.count == 2, "webdav parsed 1 subdir + 1 flac");
     BM_ASSERT(davItems[0].isDirectory && [davItems[0].name isEqualToString:@"Jazz"], "webdav subdir name");
     BM_ASSERT(!davItems[1].isDirectory && [davItems[1].name isEqualToString:@"Track One.flac"], "webdav decoded flac name");
+
+    // FTP PASV + MLSD / Unix LIST / Windows DOS LIST parsers
+    NSString *pasvHost = nil;
+    int pasvPort = 0;
+    BOOL pasvOk = [BMServerClient parseFTPPasvResponse:@"227 Entering Passive Mode (192,168,1,42,195,80)." outHost:&pasvHost outPort:&pasvPort];
+    BM_ASSERT(pasvOk && [pasvHost isEqualToString:@"192.168.1.42"] && pasvPort == (195 * 256 + 80), "FTP PASV parsed host and port");
+
+    NSString *mlsd = @"type=dir;modify=20261220; Rock 90s\r\ntype=file;size=5242880; Track 01.mp3\r\ntype=file;size=100; readme.txt\r\n";
+    NSArray<BMRemoteItem *> *mlsdItems = [BMServerClient parseFTPListOutput:mlsd currentPath:@"Musica"];
+    BM_ASSERT(mlsdItems.count == 2, "FTP MLSD parsed 1 dir + 1 mp3 (filtered txt)");
+    BM_ASSERT(mlsdItems[0].isDirectory && [mlsdItems[0].name isEqualToString:@"Rock 90s"], "FTP MLSD dir with space");
+    BM_ASSERT(!mlsdItems[1].isDirectory && [mlsdItems[1].relativePath isEqualToString:@"Musica/Track 01.mp3"] && mlsdItems[1].fileSize == 5242880, "FTP MLSD track path & size");
+
+    NSString *unixList = @"drwxr-xr-x 2 bou staff 4096 Dec 20 12:00 Pop\r\n-rw-r--r-- 1 bou staff 3145728 Dec 20 12:01 Song Name.flac\r\n";
+    NSArray<BMRemoteItem *> *unixItems = [BMServerClient parseFTPListOutput:unixList currentPath:@""];
+    BM_ASSERT(unixItems.count == 2 && unixItems[0].isDirectory && [unixItems[1].name isEqualToString:@"Song Name.flac"], "FTP Unix LIST parsed");
+
+    NSString *winList = @"12-20-26 10:00AM <DIR> Electronica\r\n12-20-26 10:01AM 4194304 Mix Final.m4a\r\n";
+    NSArray<BMRemoteItem *> *winItems = [BMServerClient parseFTPListOutput:winList currentPath:@""];
+    BM_ASSERT(winItems.count == 2 && winItems[0].isDirectory && [winItems[1].name isEqualToString:@"Mix Final.m4a"], "FTP Windows LIST parsed");
 }
 
 static void testDiscordRPCFrameCodec(void) {

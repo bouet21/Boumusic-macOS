@@ -602,7 +602,7 @@ static NSColor *BMColorPurple(void)  { return [NSColor colorWithSRGBRed:0.62 gre
     _serversView = [[NSView alloc] initWithFrame:b];
     _serversView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 
-    NSTextField *hdr = [self makeLabel:@"Servidores (Tailscale Funnel • Subsonic • WebDAV • SMB)" font:[NSFont boldSystemFontOfSize:20] color:[NSColor whiteColor] frame:NSMakeRect(20, b.size.height - 46, 680, 28)];
+    NSTextField *hdr = [self makeLabel:@"Servidores (FTP • Tailscale Funnel • Subsonic • WebDAV • SMB)" font:[NSFont boldSystemFontOfSize:20] color:[NSColor whiteColor] frame:NSMakeRect(20, b.size.height - 46, 720, 28)];
     hdr.autoresizingMask = NSViewMinYMargin;
     [_serversView addSubview:hdr];
 
@@ -633,7 +633,7 @@ static NSColor *BMColorPurple(void)  { return [NSColor colorWithSRGBRed:0.62 gre
     dlRemote.autoresizingMask = NSViewMinYMargin;
     [_serversView addSubview:dlRemote];
 
-    _serverStatusLabel = [self makeLabel:@"Añade un servidor Tailscale Funnel, Subsonic, WebDAV o SMB para explorar y bajar tu música." font:[NSFont systemFontOfSize:11.5] color:BMColorCyan() frame:NSMakeRect(20, b.size.height - 108, b.size.width - 40, 18)];
+    _serverStatusLabel = [self makeLabel:@"Añade un servidor FTP/FTPS, Tailscale Funnel, Subsonic, WebDAV o SMB para explorar y bajar tu música." font:[NSFont systemFontOfSize:11.5] color:BMColorCyan() frame:NSMakeRect(20, b.size.height - 108, b.size.width - 40, 18)];
     _serverStatusLabel.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
     [_serversView addSubview:_serverStatusLabel];
 
@@ -1205,13 +1205,13 @@ static NSColor *BMColorPurple(void)  { return [NSColor colorWithSRGBRed:0.62 gre
     nameF.placeholderString = @"Nombre (ej: Casa Funnel, Navidrome, NAS...)";
 
     NSPopUpButton *typeP = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 88, 360, 26) pullsDown:NO];
-    [typeP addItemsWithTitles:@[@"Tailscale Funnel / Boumusic", @"Subsonic / Navidrome", @"WebDAV", @"SMB (Carpeta Red macOS)"]];
+    [typeP addItemsWithTitles:@[@"Tailscale Funnel / Boumusic", @"Subsonic / Navidrome", @"WebDAV", @"SMB (Carpeta Red macOS)", @"FTP / FTPS"]];
 
     NSTextField *urlF = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 58, 360, 24)];
-    urlF.placeholderString = @"https://tu-pc.tailnet.ts.net o smb://192.168.1.x/musica";
+    urlF.placeholderString = @"ftp://192.168.1.x:21 o https://tu-pc.tailnet.ts.net";
 
     NSTextField *userF = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 29, 360, 24)];
-    userF.placeholderString = @"Usuario (Subsonic/WebDAV; opcional en Funnel/SMB)";
+    userF.placeholderString = @"Usuario (FTP/Subsonic/WebDAV; vacío = anonymous)";
 
     NSSecureTextField *secF = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 360, 24)];
     secF.placeholderString = @"Token secreto o Contraseña";

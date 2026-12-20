@@ -148,6 +148,7 @@ NSString *BMSanitizeFilename(NSString *raw) {
         case BMServerTypeSubsonic: return @"Subsonic / Navidrome";
         case BMServerTypeWebDAV: return @"WebDAV";
         case BMServerTypeSMB: return @"SMB (Carpeta Red macOS)";
+        case BMServerTypeFTP: return @"FTP / FTPS";
     }
     return @"Servidor";
 }

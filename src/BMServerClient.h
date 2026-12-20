@@ -22,5 +22,7 @@
 + (NSString *)md5Hex:(NSString *)input;
 + (NSArray<BMRemoteItem *> *)parseFunnelListJSON:(NSData *)jsonData baseURL:(NSString *)baseURL token:(NSString *)token;
 + (NSArray<BMRemoteItem *> *)parseWebDAVXML:(NSData *)xmlData baseURL:(NSString *)baseURL currentPath:(NSString *)currentPath;
++ (BOOL)parseFTPPasvResponse:(NSString *)response outHost:(NSString **)outHost outPort:(int *)outPort;
++ (NSArray<BMRemoteItem *> *)parseFTPListOutput:(NSString *)listing currentPath:(NSString *)currentPath;
 
 @end
